@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0rc2
+
+- Corrected the admin password help (Traps tab, README): rooms on archipelago.gg can have
+  one, set with Server Password when generating or `/option server_password` on the room page.
+
 ## 0.4.0rc1: chat commands and Channel Points traps
 
 - **Chat commands**: `!checks`, `!hints`, `!goal` and `!players`, answered as
@@ -9,8 +14,8 @@
   player who agreed to it, through the Archipelago server's `/send` admin command.
   archipelogger creates the reward, pauses it while offline, hides it when traps are turned
   off, and refunds points whenever a trap can't be sent. Trap items are found automatically per game or chosen by hand. New
-  Traps tab with a test button. Needs an Affiliate/Partner channel and a self-hosted server
-  with an admin password.
+  Traps tab with a test button. Needs an Affiliate/Partner channel and a room with an admin
+  password (`server_password`; archipelago.gg rooms can have one too).
 - New Twitch permissions (read chat, manage rewards): sign in again once to use the above;
   posting keeps working with an older sign-in.
 - Messages posted by archipelogger never start with "!", so they can't trigger chat bots.

@@ -113,10 +113,17 @@ Viewers spend Channel Points to send a trap into a player's game. On the **Traps
 
 1. Tick **Let viewers send traps with Channel Points**. This needs a Twitch Affiliate or
    Partner channel, signed in on the Twitch tab as the channel owner.
-2. Enter the Archipelago server's **admin password** (its `server_password`). Traps are
-   sent with the server's `/send` admin command, so they only work on a server you host
-   (rooms on archipelago.gg have no admin password). The password is saved in its own
-   file, `.archipelago-admin`, not in `config.toml`.
+2. Enter the room's **admin password** (its `server_password`): traps are sent with the
+   server's `/send` admin command. It is not a join password; players connect as usual.
+   To give a room one:
+   - **archipelago.gg**: fill in **Server Password** on the Generate page, or for a room
+     that already exists, type `/option server_password YourPassword` in the command box
+     on the room's page (in the browser you created the room with).
+   - **Seeds generated locally** (hosted yourself or uploaded): set `server_password` under
+     `server_options` in `host.yaml` before generating, or type the `/option` command above
+     in the ArchipelagoServer console. A resumed game keeps the password saved with it.
+
+   The password is saved in its own file, `.archipelago-admin`, not in `config.toml`.
 3. Mark who can get traps (you are added when you turn traps on; ask others first), and
    connect. **Send a test trap** checks the admin password works, without Channel Points
    (it doesn't need Twitch set up).

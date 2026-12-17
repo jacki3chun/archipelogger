@@ -216,10 +216,10 @@ class TrapsTab(_BotTab):
         ttk.Entry(box, textvariable=self.password_var, show="•", width=30).pack(anchor="w")
         self.password_var.trace_add("write", lambda *_: self._on_password())
         ttk.Label(box, foreground=MUTED, wraplength=330, justify="left", text=(
-            "The server's admin password (server_password), needed to send items. Saved in its own "
-            "file next to the settings, not in config.toml. Everyone in the room sees each trap's "
-            "/send command in chat. Rooms hosted on archipelago.gg have no admin password, so "
-            "traps work only on a server you host.")).pack(anchor="w", pady=(4, 0))
+            "The room's admin password (server_password), needed to send items; not a join password. "
+            "On archipelago.gg set \"Server Password\" when generating, or type /option server_password "
+            "<password> on the room's page. Saved in its own file, not in config.toml. Everyone in the "
+            "room sees each trap's /send command in chat.")).pack(anchor="w", pady=(4, 0))
 
         self.scope_label = ttk.Label(left, foreground=WARN, wraplength=340, justify="left")
         self.scope_label.pack(anchor="w", pady=(8, 0))
