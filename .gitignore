@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+
+# Local settings (may contain room passwords and, later, Twitch tokens)
+config.toml
+.cache/
+raw-packets.jsonl
+
+# Twitch sign-in (a secret: never commit or share it)
+.twitch-token.json
+*.tmp
+
+# Build output
+build/
+dist/
+*.spec

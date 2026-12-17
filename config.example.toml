@@ -1,0 +1,98 @@
+# Copy this file to config.toml and edit it. config.toml is ignored by git.
+
+# Where item/location names are cached between runs (relative to this file).
+cache_dir = ".cache/datapackage"
+# Uncomment to record every packet from the server, for debugging.
+# raw_packet_log = "raw-packets.jsonl"
+
+[archipelago]
+# Address from the room page. Without ws:// or wss://, secure is tried first.
+server = "archipelago.gg:38281"
+# Your slot (player) name in the multiworld.
+slot = "YourSlotName"
+password = ""
+
+# ---------------------------------------------------------------------------
+# Filters: which events get shown. Every output uses these unless it sets its
+# own [sinks.<name>.filters], which are layered on top.
+#
+# events: item, hint, goal, release, collect, join, part, chat, server_chat,
+#         countdown, other
+# items:  progression, useful, filler, trap (an item shows if it is in any of them)
+# scope:  involves_me = only items/hints you send or receive (plus followed players)
+#         all         = items/hints between everyone
+#   scope and items only affect item and hint events; goals, chat and the
+#   other single-player events show for everyone unless a player is muted.
+# ---------------------------------------------------------------------------
+[filters]
+scope = "involves_me"
+events = ["item", "hint", "goal", "release", "collect", "chat", "server_chat", "countdown"]
+items = ["progression", "useful", "trap"]
+self_finds = true   # items you find in your own world for yourself
+
+# Per-player settings, by slot name. Each one overrides the filters above for
+# events involving that player (events involving you use your own entry, if any).
+#   follow = true   show this player's items/hints even when they don't involve you
+#   mute = true     hide everything involving this player (unless it involves you)
+#   events / items / self_finds   same meaning as above
+
+# [filters.players."Alice"]
+# follow = true
+# items = ["progression"]
+
+# [filters.players."NoisyFriend"]
+# mute = true
+
+[sinks.console]
+enabled = true
+color = true
+
+# Optional: console-only filters on top of [filters].
+# [sinks.console.filters]
+# scope = "all"
+# items = ["progression", "useful", "filler", "trap"]
+
+# ---------------------------------------------------------------------------
+# Twitch chat. One-time setup:
+#  1. Register an app at https://dev.twitch.tv/console/apps/create
+#     (any name; OAuth Redirect URL "http://localhost"; Category "Chat Bot";
+#     Client Type "Public") and paste its Client ID below.
+#  2. Sign in with the account that should post (ideally a bot account that is a
+#     moderator in your channel): python -m archipelogger --twitch-login
+#     or use the Twitch tab in the window. The sign-in is saved in token_file.
+#  3. Check it works: python -m archipelogger --twitch-test
+# ---------------------------------------------------------------------------
+[sinks.twitch]
+enabled = false
+client_id = ""
+# The channel to post in, e.g. "yourname". It must be the signed-in account's own channel
+# or one it moderates: archipelogger checks with Twitch and refuses any other channel.
+channel = ""
+# Also post Archipelago chat? Anyone in the multiworld can type anything there, and it would
+# appear in your Twitch chat under the posting account. Off unless you trust the room.
+relay_chat = false
+emoji = true            # start messages with an emoji per event type
+batch_seconds = 2       # wait this long to group bursts into one message
+max_messages_per_batch = 3   # a bigger burst (like a release) ends with "(+N more)"
+# token_file = ".twitch-token.json"
+
+# Optional: what to post, on top of [filters]. For example, only the big moments:
+# [sinks.twitch.filters]
+# events = ["item", "hint", "goal", "release"]
+# items = ["progression", "trap"]
+
+# ---------------------------------------------------------------------------
+# OBS overlay: a local page showing events as cards. In OBS add a Browser source
+# with the address http://localhost:8765/ (use your port), e.g. 600 x 800.
+# Options go in the address: ?max=6&fade=15&align=left&newest=bottom&scale=1&theme=dark
+# (theme: dark, light or clear). Add demo=1 to see sample cards without a game.
+# It listens on this computer only (127.0.0.1).
+# ---------------------------------------------------------------------------
+[sinks.overlay]
+enabled = false
+port = 8765
+relay_chat = false      # also show Archipelago chat (anyone in the room can type anything)
+
+# Optional: what to show, on top of [filters].
+# [sinks.overlay.filters]
+# items = ["progression", "useful", "trap"]

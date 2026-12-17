@@ -1,0 +1,29 @@
+[project]
+name = "archipelogger"
+version = "0.3.0rc1"
+description = "Relay Archipelago multiworld events to the console, Twitch chat and an OBS overlay."
+requires-python = ">=3.11"
+dependencies = ["aiohttp>=3.9"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+build = ["pyinstaller>=6", "pillow>=10"]
+
+[project.scripts]
+archipelogger = "archipelogger.__main__:main"
+
+[project.gui-scripts]
+archipelogger-gui = "archipelogger.gui:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["archipelogger*"]
+
+[tool.setuptools.package-data]
+archipelogger = ["assets/*", "overlay/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
