@@ -72,7 +72,8 @@ def main() -> None:
     ])
     exe = DIST / (name + (".exe" if sys.platform == "win32" else ""))
     digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-    (DIST / f"{exe.name}.sha256").write_text(f"{digest}  {exe.name}\n", encoding="utf-8")
+    # LF line ending, so `sha256sum -c` accepts the file on every platform.
+    (DIST / f"{exe.name}.sha256").write_bytes(f"{digest}  {exe.name}\n".encode())
     shutil.copyfile(ROOT / "config.example.toml", DIST / "config.example.toml")
     print(f"\nBuilt {exe} ({exe.stat().st_size / 1e6:.1f} MB)\nSHA-256 {digest}")
 
