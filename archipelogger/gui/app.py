@@ -20,6 +20,7 @@ from ..config import parse_config, read_toml
 from ..events import EventKind, Player
 from ..formatter import format_event, primary_category
 from ..rules import DEFAULT_EVENTS, DEFAULT_ITEMS, ConfigError, Filters
+from .bot_tabs import CommandsTab, TrapMsg, TrapsTab
 from .overlay_tab import OverlayMsg, OverlayTab
 from .twitch_tab import TwitchMsg, TwitchTab
 from .worker import ClientWorker, EventMsg, LogMsg, QueueLogHandler, StatusMsg
@@ -178,6 +179,8 @@ class App:
         self._build_feed_tab()
         self._build_filters_tab()
         self.twitch_tab = TwitchTab(self)
+        self.commands_tab = CommandsTab(self)
+        self.traps_tab = TrapsTab(self)
         self.overlay_tab = OverlayTab(self)
         self._build_log_tab()
 
@@ -275,6 +278,8 @@ class App:
         self.worker = ClientWorker(config, self.queue)
         self.worker.start()
         self.twitch_tab.restart_note.configure(text="")
+        self.commands_tab.on_connected()
+        self.traps_tab.on_connected()
         self.connect_btn.configure(text="Disconnect")
         for entry in self.entries:
             entry.configure(state="disabled")
@@ -285,6 +290,7 @@ class App:
             slot = self.slot_var.get().strip().casefold()
             self.me = next((p for p in self.room_players if p.name.casefold() == slot), None)
             self._refresh_players()
+            self.traps_tab.set_room(msg.item_names)
             self._rerender_feed()
             self._set_status("online", f"● Online: {msg.detail}")
         elif msg.status == "connecting":
@@ -322,6 +328,10 @@ class App:
                     self._append_log(msg)
                 elif isinstance(msg, TwitchMsg):
                     self.twitch_tab.on_message(msg)
+                    self.commands_tab.refresh()
+                    self.traps_tab.refresh()
+                elif isinstance(msg, TrapMsg):
+                    self.traps_tab.on_message(msg)
                 elif isinstance(msg, OverlayMsg):
                     self.overlay_tab.on_message(msg)
         except queue.Empty:
@@ -334,7 +344,15 @@ class App:
         if msg.name.startswith("archipelogger.overlay") and msg.level >= logging.WARNING:
             self.overlay_tab._set_status(msg.text.split(" ", 2)[-1], error=True)
         if msg.name.startswith("archipelogger.twitch"):
-            self.twitch_tab.on_log(msg.level, msg.text.split(" ", 2)[-1])
+            text = msg.text.split(" ", 2)[-1]
+            self.twitch_tab.on_log(msg.level, text)
+            if msg.name.startswith("archipelogger.twitch.traps") or "Traps:" in text:
+                self.traps_tab.on_log(msg.level, text)
+            elif msg.name.startswith(("archipelogger.twitch.bot", "archipelogger.twitch.eventsub")):
+                if msg.level >= logging.WARNING:
+                    self.commands_tab.set_status(text, error=True)
+        elif msg.name == "archipelogger.ap_client" and "admin" in msg.text.lower():
+            self.traps_tab.on_log(msg.level, msg.text.split(" ", 2)[-1])
         tag = "error" if msg.level >= logging.ERROR else "warn" if msg.level >= logging.WARNING else ""
         self.log_text.configure(state="normal")
         self.log_text.insert("end", msg.text + "\n", tag)
@@ -498,6 +516,7 @@ class App:
             self._save()
         if self.worker is not None:
             self.worker.stop()
+            self.worker.join(5)  # lets the bot pause the Channel Points reward
         self.overlay_tab.shutdown()
         self.root.destroy()
 

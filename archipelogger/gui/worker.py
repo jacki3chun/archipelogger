@@ -18,7 +18,7 @@ from ..config import Config
 from ..events import Event, Player
 from ..parser import Session
 from ..rules import Filters
-from ..runtime import build_client, run_with_sinks
+from ..runtime import build_client, run_with_sinks, twitch_sinks
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +34,8 @@ class StatusMsg:
     status: str  # connecting | online | offline | stopped
     detail: str
     players: tuple[Player, ...] = ()
+    # Every item name of each game in the room (for choosing trap items).
+    item_names: dict[str, tuple[str, ...]] | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,8 @@ class ClientWorker:
         self.config = config
         self.out = out
         self._twitch: Any = None
+        self._bot: Any = None
+        self._client: Any = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._task: asyncio.Task | None = None
         self._current_session: Session | None = None
@@ -83,6 +87,37 @@ class ClientWorker:
             loop.call_soon_threadsafe(setattr, twitch, "filters", filters)
             loop.call_soon_threadsafe(setattr, twitch, "relay_chat", relay_chat)
 
+    def set_bot_options(self, commands: Any, traps: Any) -> None:
+        """Apply command and trap settings changed in the window."""
+        loop, bot = self._loop, self._bot
+        if loop is not None and bot is not None:
+            loop.call_soon_threadsafe(bot.apply, commands, traps)
+
+    def send_test_trap(self, player: str, traps: Any, done: Any) -> bool:
+        """Send a trap without Channel Points (or Twitch at all), with the window's trap settings.
+
+        done(item, error) is called from the worker thread.
+        """
+        loop, client = self._loop, self._client
+        if loop is None or client is None:
+            return False
+
+        async def run() -> None:
+            from ..twitch.traps import TrapManager
+
+            manager = TrapManager(traps, chat=None, say=None)  # type: ignore[arg-type]
+            manager.client = client
+            try:
+                done(await manager.send_test(player), None)
+            except Exception as exc:  # AdminError...
+                done(None, str(exc))
+
+        asyncio.run_coroutine_threadsafe(run(), loop)
+        return True
+
+    def join(self, timeout: float) -> None:
+        self._thread.join(timeout)
+
     @property
     def alive(self) -> bool:
         return self._thread.is_alive()
@@ -92,12 +127,14 @@ class ClientWorker:
 
     async def _main(self) -> None:
         sinks: list[Any] = [_FeedSink(self)]
-        if self.config.twitch.enabled:
-            from ..twitch.chat import TwitchChatSink
-
-            self._twitch = TwitchChatSink(self.config.twitch)
-            sinks.append(self._twitch)
+        for sink in twitch_sinks(self.config):
+            if type(sink).__name__ == "TwitchBot":
+                self._bot = sink
+            else:
+                self._twitch = sink
+            sinks.append(sink)
         client = build_client(self.config, sinks, on_status=self._on_status)
+        self._client = client
         self._current_session = client.session
         self._loop = asyncio.get_running_loop()
         self._task = asyncio.current_task()
@@ -120,11 +157,15 @@ class ClientWorker:
 
     def _on_status(self, status: str, detail: str) -> None:
         players: tuple[Player, ...] = ()
+        item_names: dict[str, tuple[str, ...]] = {}
         if status == "online":
             # The client keeps a reference on the session; take a snapshot for the window.
             session = self._current_session
             players = tuple(sorted(session.players.values(), key=lambda p: p.slot)) if session else ()
-        self.out.put(StatusMsg(status, detail, players))
+            if session is not None:
+                for p in session.real_players:
+                    item_names.setdefault(p.game, tuple(session.datapackage.item_names(p.game)))
+        self.out.put(StatusMsg(status, detail, players, item_names))
 
 
 class _FeedSink:

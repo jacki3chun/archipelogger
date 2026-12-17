@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0rc1: chat commands and Channel Points traps
+
+- **Chat commands**: `!checks`, `!hints`, `!goal` and `!players`, answered as
+  replies. Each can be turned off, limited to mods, and has a cooldown, plus a per-viewer
+  cooldown. Answers never repeat viewer text. New Commands tab.
+- **Channel Points traps**: viewers redeem a reward to send a trap item into the game of a
+  player who agreed to it, through the Archipelago server's `/send` admin command.
+  archipelogger creates the reward, pauses it while offline, hides it when traps are turned
+  off, and refunds points whenever a trap can't be sent. Trap items are found automatically per game or chosen by hand. New
+  Traps tab with a test button. Needs an Affiliate/Partner channel and a self-hosted server
+  with an admin password.
+- New Twitch permissions (read chat, manage rewards): sign in again once to use the above;
+  posting keeps working with an older sign-in.
+- Messages posted by archipelogger never start with "!", so they can't trigger chat bots.
+- Your own `!admin` commands are no longer shown as chat in the feed.
+
 ## 0.3.0rc1: OBS overlay and Twitch safeguards
 
 - **OBS overlay**: a local page (Browser source) showing events as animated cards, with

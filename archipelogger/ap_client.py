@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import shlex
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -21,10 +22,17 @@ log = logging.getLogger(__name__)
 
 DEFAULT_PORT = 38281
 CLIENT_VERSION = {"major": 0, "minor": 6, "build": 0, "class": "Version"}
+ADMIN_REPLY_SECONDS = 10
+# PrintJSON types the server answers commands with; untyped text is a broadcast.
+REPLY_TYPES = {"CommandResult", "AdminCommandResult", None}
 
 
 class FatalConnectionError(Exception):
     """The server refused us in a way retrying will not fix (wrong slot, password...)."""
+
+
+class AdminError(Exception):
+    """An admin command (like sending a trap) could not be done."""
 
 
 def candidate_urls(server: str) -> list[str]:
@@ -56,13 +64,22 @@ class ArchipelagoClient:
         self._logged_in = False
         self._uuid = str(uuid.uuid4())
         self._url: str | None = None  # the URL that worked last time
+        self._ws: aiohttp.ClientWebSocketResponse | None = None
+        # Admin commands: one at a time; the server's replies are collected while one runs.
+        self._admin_lock = asyncio.Lock()
+        self._admin_ok = False
+        self._replies: asyncio.Queue[tuple[str | None, str]] | None = None
+
+    @property
+    def online(self) -> bool:
+        return self._logged_in and self._ws is not None and not self._ws.closed
 
     async def run(self) -> None:
         """Connect and keep reconnecting until a fatal error or cancellation."""
         delay = 2
         async with aiohttp.ClientSession() as http:
             while True:
-                self._logged_in = False
+                self._logged_in = self._admin_ok = False
                 self.on_status("connecting", self.config.server)
                 try:
                     await self._connect_any(http)
@@ -92,7 +109,12 @@ class ArchipelagoClient:
             self._url = url
             log.info("Connected to %s", url)
             async with ws:
-                await self._session(ws)
+                self._ws = ws
+                try:
+                    await self._session(ws)
+                finally:
+                    self._ws = None
+                    self._logged_in = self._admin_ok = False
                 return
         assert last_exc is not None
         raise last_exc
@@ -127,11 +149,23 @@ class ArchipelagoClient:
                      me.name if me else self.config.slot, self.session.my_slot,
                      me.game if me else "?", len(self.session.players))
             self._logged_in = True
+            keys = self.session.storage_keys()
+            if keys:
+                await ws.send_json([{"cmd": "Get", "keys": keys}, {"cmd": "SetNotify", "keys": keys}])
             self.on_status("online", f"{me.name if me else self.config.slot} @ {self.config.server}")
+        elif cmd == "RoomUpdate":
+            self.session.update_room(packet)
+        elif cmd == "Retrieved":
+            for key, value in (packet.get("keys") or {}).items():
+                self.session.set_data(key, value)
+        elif cmd == "SetReply":
+            self.session.set_data(packet.get("key", ""), packet.get("value"))
         elif cmd == "ConnectionRefused":
             errors = ", ".join(packet.get("errors", [])) or "no reason given"
             raise FatalConnectionError(f"Server refused the connection: {errors}{_hint(packet)}")
         elif cmd == "PrintJSON":
+            if self._replies is not None and packet.get("type") in REPLY_TYPES:
+                self._replies.put_nowait((packet.get("type"), self.session.render_parts(packet.get("data", []))))
             event = self.session.parse_print_json(packet)
             if event is not None:
                 self.on_event(event, self.session)
@@ -163,6 +197,79 @@ class ArchipelagoClient:
             "tags": ["TextOnly"],
             "slot_data": False,
         }])
+
+    # -- admin commands -----------------------------------------------------------------
+
+    async def send_item(self, player: str, item: str, admin_password: str) -> None:
+        """Give `player` an item with the server's /send command. Raises AdminError.
+
+        Needs the server's admin password (server_password). Everyone in the room sees the
+        command in chat as coming from this slot; the password itself is masked by the server.
+        """
+        if not admin_password:
+            raise AdminError("No Archipelago admin password is set")
+        async with self._admin_lock:
+            for attempt in range(2):
+                if not self._admin_ok:
+                    await self._admin_login(admin_password)
+                result = await self._admin_send(player, item)
+                if result == "login" and attempt == 0:
+                    self._admin_ok = False  # someone else logged in as admin: log in again
+                    continue
+                if result == "login":
+                    raise AdminError("The server keeps asking to log in as admin again")
+                return
+
+    async def _say(self, text: str) -> None:
+        ws = self._ws
+        if not self.online or ws is None:
+            raise AdminError("Not connected to Archipelago")
+        await ws.send_json([{"cmd": "Say", "text": text}])
+
+    async def _admin_login(self, password: str) -> None:
+        self._replies = asyncio.Queue()
+        try:
+            await self._say(f"!admin login {password}")
+            async for _type, text in self._reply_stream():
+                if "Login successful" in text:
+                    self._admin_ok = True
+                    log.info("Logged in to the Archipelago server as admin")
+                    return
+                if "Password incorrect" in text:
+                    raise AdminError("The Archipelago admin password is wrong")
+                if "administration is disabled" in text:
+                    raise AdminError("This Archipelago server has no admin password (server_password), "
+                                     "so it cannot send items")
+            raise AdminError("The Archipelago server did not answer the admin login")
+        finally:
+            self._replies = None
+
+    async def _admin_send(self, player: str, item: str) -> str:
+        """Returns "ok", or "login" if the server wants a new admin login. Raises AdminError."""
+        self._replies = asyncio.Queue()
+        try:
+            await self._say(f"!admin /send {shlex.quote(player)} {shlex.quote(item)}")
+            async for ptype, text in self._reply_stream():
+                if ptype is None and text.startswith("Cheat console: sending") and f'"{item}"' in text:
+                    log.info("Sent %s to %s", item, player)
+                    return "ok"
+                if ptype == "CommandResult" and "must first login" in text:
+                    return "login"
+                if ptype == "AdminCommandResult" and text.strip():
+                    raise AdminError(f"The server could not send {item!r} to {player}: {text.strip()}")
+            raise AdminError("The Archipelago server did not confirm the item was sent")
+        finally:
+            self._replies = None
+
+    async def _reply_stream(self):
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + ADMIN_REPLY_SECONDS
+        assert self._replies is not None
+        while (left := deadline - loop.time()) > 0:
+            try:
+                yield await asyncio.wait_for(self._replies.get(), left)
+            except asyncio.TimeoutError:
+                return
 
     def _log_raw(self, packet: dict[str, Any]) -> None:
         if self.raw_packet_log is None:

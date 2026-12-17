@@ -81,6 +81,30 @@ max_messages_per_batch = 3   # a bigger burst (like a release) ends with "(+N mo
 # events = ["item", "hint", "goal", "release"]
 # items = ["progression", "trap"]
 
+# Answer !checks, !hints, !goal and !players in chat (needs the same sign-in;
+# sign-ins from before 0.4.0 must sign in again once). Mods and the streamer skip cooldowns.
+[sinks.twitch.commands]
+enabled = false
+user_cooldown = 15      # seconds before the same viewer gets another answer
+# Each command: enabled, mods_only, cooldown (seconds between two answers).
+# [sinks.twitch.commands.hints]
+# mods_only = true
+# cooldown = 60
+
+# Channel Points traps: viewers redeem a reward to send a trap item into a player's game.
+# Needs a Twitch Affiliate/Partner channel (signed in as its owner) and the Archipelago
+# server's admin password (server_password), written alone in admin_password_file.
+[sinks.twitch.traps]
+enabled = false
+title = "Send an Archipelago trap"   # the reward's name on Twitch (at most 45 characters)
+cost = 500
+cooldown = 60           # seconds between two redemptions, for everyone; 0 = none
+players = []            # slot names that agreed to get traps, e.g. ["Robin", "Dana"]
+# admin_password_file = ".archipelago-admin"
+# Trap items per game; games not listed use their items with "Trap" in the name.
+# [sinks.twitch.traps.items]
+# "Timespinner" = ["Bee Trap", "Poison Trap"]
+
 # ---------------------------------------------------------------------------
 # OBS overlay: a local page showing events as cards. In OBS add a Browser source
 # with the address http://localhost:8765/ (use your port), e.g. 600 x 800.

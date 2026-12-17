@@ -18,7 +18,7 @@ from archipelogger.twitch.chat import (ChannelNotAllowed, RateLimiter, TwitchCha
 from .conftest import item_send
 
 CLIENT_ID = "test-client"
-ALL_SCOPES = ["user:write:chat", "user:read:moderated_channels"]
+ALL_SCOPES = ["user:write:chat", "user:read:moderated_channels", "user:read:chat", "channel:manage:redemptions"]
 # The bot (user 42, "robinbot") moderates channel 1001 ("robin"), listed on the second page.
 CHANNELS = {"robin": "1001", "stranger": "2002", "robinbot": "42"}
 
@@ -107,7 +107,11 @@ class FakeTwitch:
             return web.json_response({"data": [{"message_id": "", "is_sent": False, "drop_reason": {
                 "code": "msg_duplicate", "message": "duplicate"}}]})
         self.sent.append(body)
-        return web.json_response({"data": [{"message_id": "m", "is_sent": True, "drop_reason": None}]})
+        return web.json_response({"data": [{"message_id": f"m{len(self.sent)}", "is_sent": True,
+                                            "drop_reason": None}]})
+
+    def add_routes(self, app: web.Application) -> None:
+        """Subclasses add more of the Twitch API here."""
 
     async def start(self) -> str:
         app = web.Application()
@@ -117,6 +121,7 @@ class FakeTwitch:
         app.router.add_get("/helix/users", self.users)
         app.router.add_get("/helix/moderation/channels", self.moderation)
         app.router.add_post("/helix/chat/messages", self.chat)
+        self.add_routes(app)
         self.runner = web.AppRunner(app)
         await self.runner.setup()
         site = web.TCPSite(self.runner, "127.0.0.1", 0)

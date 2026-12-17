@@ -8,8 +8,9 @@ config.toml
 .cache/
 raw-packets.jsonl
 
-# Twitch sign-in (a secret: never commit or share it)
+# Twitch sign-in and Archipelago admin password (secrets: never commit or share them)
 .twitch-token.json
+.archipelago-admin
 *.tmp
 
 # Build output

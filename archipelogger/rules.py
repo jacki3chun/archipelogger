@@ -57,6 +57,8 @@ class Filters:
         return self.players.get(player.name.casefold())
 
     def allows(self, event: Event, me: Player | None) -> bool:
+        if event.redeemed_by:
+            return True  # a viewer's Channel Points trap: always worth showing
         involved = event.players
         me_involved = me is not None and any(p.slot == me.slot for p in involved)
 

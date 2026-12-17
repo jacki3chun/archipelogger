@@ -19,6 +19,8 @@ def format_event(event: Event) -> str:
     k = event.kind
 
     if k == EventKind.ITEM:
+        if event.redeemed_by:
+            return f"{event.redeemed_by} sent {event.item} to {r} with Channel Points"
         if event.is_self_find:
             return f"{s} found their {event.item} ({event.location})"
         return f"{s} sent {event.item} to {r} ({event.location})"

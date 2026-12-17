@@ -32,8 +32,40 @@ def make_dispatch(sinks: list[Any]) -> Callable[[Event, Session], None]:
 
 def build_client(config: Config, sinks: list[Any],
                  on_status: Callable[[str, str], None] | None = None) -> ArchipelagoClient:
-    return ArchipelagoClient(config.archipelago, DataPackage(config.cache_dir), make_dispatch(sinks),
-                             raw_packet_log=config.raw_packet_log, on_status=on_status)
+    """Create the client. Sinks with attach() get the client; with on_ap_status(), its status."""
+    listeners = [s.on_ap_status for s in sinks if hasattr(s, "on_ap_status")]
+
+    def status(state: str, detail: str) -> None:
+        if on_status is not None:
+            on_status(state, detail)
+        for listener in listeners:
+            try:
+                listener(state, detail)
+            except Exception:
+                log.exception("A status listener failed")
+
+    client = ArchipelagoClient(config.archipelago, DataPackage(config.cache_dir), make_dispatch(sinks),
+                               raw_packet_log=config.raw_packet_log, on_status=status)
+    for sink in sinks:
+        if hasattr(sink, "attach"):
+            sink.attach(client)
+    return client
+
+
+def twitch_sinks(config: Config) -> list[Any]:
+    """The Twitch outputs the config asks for: posting events, and the chat bot."""
+    from .twitch.bot import TwitchBot
+    from .twitch.chat import TwitchChatSink
+
+    out: list[Any] = []
+    sink = None
+    if config.twitch.enabled:
+        sink = TwitchChatSink(config.twitch)
+        out.append(sink)
+    if config.twitch.bot_enabled:
+        out.append(TwitchBot(config.twitch, chat=sink.chat if sink else None,
+                             limiter=sink.limiter if sink else None))
+    return out
 
 
 async def run_with_sinks(client: ArchipelagoClient, sinks: list[Any]) -> None:

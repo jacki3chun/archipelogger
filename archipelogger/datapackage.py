@@ -67,6 +67,10 @@ class DataPackage:
             name = self._search(self._items, item_id)
         return name or f"Unknown item {item_id}"
 
+    def item_names(self, game: str) -> list[str]:
+        """Every item name of a game, sorted."""
+        return sorted(self._items.get(game, {}).values(), key=str.casefold)
+
     def location_name(self, game: str, location_id: int) -> str:
         if location_id in SPECIAL_LOCATIONS:
             return SPECIAL_LOCATIONS[location_id]

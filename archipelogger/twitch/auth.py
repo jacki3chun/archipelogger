@@ -24,7 +24,11 @@ log = logging.getLogger(__name__)
 AUTH_BASE = "https://id.twitch.tv/oauth2"
 # Post chat messages, and list the channels the account moderates (archipelogger only
 # posts in the account's own channel or ones it moderates).
-SCOPES = ("user:write:chat", "user:read:moderated_channels")
+REQUIRED_SCOPES = ("user:write:chat", "user:read:moderated_channels")
+# Read chat (for !commands), and create the Channel Points reward for traps and refund it.
+CHAT_SCOPE = "user:read:chat"
+REWARDS_SCOPE = "channel:manage:redemptions"
+SCOPES = REQUIRED_SCOPES + (CHAT_SCOPE, REWARDS_SCOPE)
 REFRESH_MARGIN_SECONDS = 300
 
 
@@ -202,7 +206,7 @@ class TwitchAuth:
                 raise TwitchAuthError("Not signed in to Twitch.")
             if token.client_id and token.client_id != self.client_id:
                 raise TwitchAuthError("The saved Twitch sign-in is for a different Client ID. Sign in again.")
-            if set(SCOPES) - set(token.scopes):
+            if set(REQUIRED_SCOPES) - set(token.scopes):
                 raise TwitchAuthError("Sign in to Twitch again: archipelogger now also needs permission "
                                       "to see which channels the account moderates.")
             if force_refresh or token.expires_soon():

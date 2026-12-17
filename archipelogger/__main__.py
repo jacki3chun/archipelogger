@@ -15,7 +15,7 @@ from .ap_client import FatalConnectionError
 from .config import Config, load_config
 from .paths import default_config_path
 from .rules import ConfigError
-from .runtime import build_client, run_with_sinks
+from .runtime import build_client, run_with_sinks, twitch_sinks
 from .sinks.console import ConsoleSink
 
 log = logging.getLogger("archipelogger")
@@ -54,12 +54,10 @@ def main(argv: list[str] | None = None) -> int:
     sinks: list = []
     if config.console.enabled:
         sinks.append(ConsoleSink(config.console))
-    if config.twitch.enabled:
-        from .twitch.chat import TwitchChatSink
-
+    if config.twitch.enabled or config.twitch.bot_enabled:
         if not config.twitch.token_file.is_file():
             log.warning("Twitch is enabled but not signed in: run python -m archipelogger --twitch-login")
-        sinks.append(TwitchChatSink(config.twitch))
+        sinks += twitch_sinks(config)
     if config.overlay.enabled:
         from .overlay.server import OverlaySink
 

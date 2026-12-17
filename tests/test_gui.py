@@ -190,3 +190,70 @@ def test_connect_on_start_needs_server_and_slot(app, monkeypatch):
     app.slot_var.set("Robin")
     app.connect_on_start()
     assert calls == [1]
+
+
+def test_commands_tab_saves_settings(app, tmp_path):
+    tab = app.commands_tab
+    tab.enabled_var.set(True)
+    tab._on_enabled()
+    on, mods, cooldown = tab.rows["hints"]
+    mods.set(True)
+    cooldown.set("45")
+    tab.user_cooldown_var.set("abc")  # not a number: falls back to the default
+    app._save()
+    saved = tomllib.loads((tmp_path / "config.toml").read_text(encoding="utf-8"))["sinks"]["twitch"]["commands"]
+    assert saved["enabled"] is True and saved["user_cooldown"] == 15
+    assert saved["hints"] == {"enabled": True, "mods_only": True, "cooldown": 45}
+    assert "Sign in to Twitch" in tab.scope_label.cget("text")
+
+
+def test_traps_tab_players_items_and_password(app, tmp_path):
+    tab = app.traps_tab
+    tab.set_room({"Zelda": ("Hookshot", "Ice Trap", "Rupee"), "Metroid": ("Missile", "Morph Ball")})
+    tab.enabled_var.set(True)
+    tab._on_enabled()
+    assert tab.data["players"] == ["Robin"]  # starts with yourself
+    assert tab.tree.item("Robin")["values"][0] == "✓"
+    assert tab.tree.item("Robin")["values"][2] == "1 automatic"
+    assert tab.tree.item("Alice")["values"][2] == "none: can't get traps"
+    tab.tree.selection_set("Bob")
+    tab._toggle_selected()
+    tab._set_items("Metroid", ["Missile"])
+    assert tab.tree.item("Alice")["values"][2] == "1 chosen"
+    tab.password_var.set("secret")
+    app._save()
+    text = (tmp_path / "config.toml").read_text(encoding="utf-8")
+    saved = tomllib.loads(text)["sinks"]["twitch"]["traps"]
+    assert saved["players"] == ["Robin", "Bob"] and saved["items"] == {"Metroid": ["Missile"]}
+    assert "secret" not in text  # the admin password has its own file
+    assert (tmp_path / ".archipelago-admin").read_text(encoding="utf-8") == "secret"
+    tab._set_items("Metroid", None)  # back to automatic
+    assert "items" not in tab.data
+
+
+def test_trap_items_dialog(tk_root):
+    from archipelogger.gui.bot_tabs import TrapItemsDialog
+
+    result = []
+    dialog = TrapItemsDialog(tk_root, "Zelda", ["Hookshot", "Ice Trap", "Fire Trap"], ["Ice Trap"],
+                             on_done=result.append)
+    assert dialog.shown == ["Fire Trap", "Ice Trap"]  # only trap-like names by default
+    dialog.show_all_var.set(True)
+    dialog._render()
+    dialog.filter_var.set("hook")
+    dialog.listbox.selection_set(0)
+    dialog._read_selection()
+    dialog._ok()
+    assert result == [["Hookshot", "Ice Trap"]]
+
+
+def test_turning_traps_off_hides_the_reward(app, monkeypatch):
+    calls = []
+    monkeypatch.setattr(app.traps_tab, "hide_reward", lambda: calls.append(1))
+    tab = app.traps_tab
+    tab.enabled_var.set(True)
+    tab._on_enabled()
+    assert calls == []
+    tab.enabled_var.set(False)
+    tab._on_enabled()
+    assert calls == [1] and tab.data["enabled"] is False

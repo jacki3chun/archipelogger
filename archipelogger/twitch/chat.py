@@ -43,7 +43,8 @@ class ChannelNotAllowed(TwitchError):
 def neutralize(message: str) -> str:
     """Make sure a message can never be read as a chat command ("/ban", ".timeout"...)."""
     stripped = message.lstrip()
-    if stripped[:1] in ("/", ".", "\\"):
+    # "!" too: our posts must never trigger a chat bot's command (ours or another bot's).
+    if stripped[:1] in ("/", ".", "\\", "!"):
         return "▸ " + stripped
     return stripped
 
@@ -190,8 +191,11 @@ class TwitchChatClient:
             self._broadcaster_id = data[0]["id"]
         return self._broadcaster_id
 
-    async def send(self, http: aiohttp.ClientSession, message: str) -> bool:
-        """Send one message. Returns True if Twitch accepted it."""
+    async def send(self, http: aiohttp.ClientSession, message: str, reply_to: str | None = None) -> bool:
+        """Send one message, as a reply in a thread if reply_to is a message id.
+
+        Returns True if Twitch accepted it.
+        """
         await self.check_permission(http)
         broadcaster_id = await self.broadcaster_id(http)
         message = neutralize(message)
@@ -200,6 +204,8 @@ class TwitchChatClient:
             headers, sender_id = await self._headers(http, force_refresh=force_refresh)
             force_refresh = False
             body = {"broadcaster_id": broadcaster_id, "sender_id": sender_id, "message": message}
+            if reply_to:
+                body["reply_parent_message_id"] = reply_to
             async with http.post(f"{self.api_base}/chat/messages", json=body, headers=headers) as resp:
                 status = resp.status
                 if status == 200:
@@ -239,6 +245,7 @@ class TwitchChatSink:
 
     def __init__(self, config: TwitchConfig, auth: TwitchAuth | None = None,
                  api_base: str = API_BASE, limiter: RateLimiter | None = None) -> None:
+        # Note: TwitchBot shares this sink's chat client and rate limiter.
         self.config = config
         self.filters = config.filters
         self.relay_chat = config.relay_chat

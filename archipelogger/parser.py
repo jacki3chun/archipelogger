@@ -17,19 +17,34 @@ SIMPLE_KINDS = {
 }
 
 
+# ClientStatus values from the Archipelago protocol.
+STATUS_GOAL = 30
+HINT_STATUS_FOUND = 40
+
+
 class Session:
-    """What we know about the connected room: players, games and names."""
+    """What we know about the connected room: players, games, names and progress."""
 
     def __init__(self, datapackage: DataPackage) -> None:
         self.datapackage = datapackage
         self.players: dict[int, Player] = {}
+        self.groups: set[int] = set()  # item-link groups: not real players
         self.my_slot: int | None = None
         self.team: int = 0
+        # My slot's locations, and room data read from the server's data storage.
+        self.checked: set[int] = set()
+        self.missing: set[int] = set()
+        self.hints: list[dict[str, Any]] = []
+        self.statuses: dict[int, int] = {}
 
     def load_connected(self, packet: dict[str, Any]) -> None:
         self.my_slot = packet["slot"]
         self.team = packet.get("team", 0)
         slot_info = packet.get("slot_info", {})
+        self.checked = set(packet.get("checked_locations") or [])
+        self.missing = set(packet.get("missing_locations") or [])
+        self.hints, self.statuses = [], {}
+        self.groups = {int(s) for s, info in slot_info.items() if int(info.get("type", 1)) & 2}
         self.players = {}
         for p in packet.get("players", []):
             if p.get("team", 0) != self.team:
@@ -44,6 +59,55 @@ class Session:
             if slot not in self.players:
                 self.players[slot] = Player(slot=slot, name=info.get("name", f"Slot {slot}"),
                                             game=info.get("game", ""))
+
+    # -- room progress ---------------------------------------------------------
+
+    @property
+    def real_players(self) -> list[Player]:
+        """Players in slot order, without item-link groups."""
+        return [p for s, p in sorted(self.players.items()) if s != 0 and s not in self.groups]
+
+    def storage_keys(self) -> list[str]:
+        """Read-only data storage keys to watch: my hints and everyone's goal status."""
+        if self.my_slot is None:
+            return []
+        keys = [f"_read_hints_{self.team}_{self.my_slot}"]
+        keys += [f"_read_client_status_{self.team}_{p.slot}" for p in self.real_players]
+        return keys
+
+    def update_room(self, packet: dict[str, Any]) -> None:
+        """Apply a RoomUpdate packet."""
+        new = set(packet.get("checked_locations") or [])
+        self.checked |= new
+        self.missing -= new
+
+    def set_data(self, key: str, value: Any) -> None:
+        """Apply a data storage value (from Retrieved or SetReply)."""
+        if key == f"_read_hints_{self.team}_{self.my_slot}":
+            self.hints = [h for h in (value or []) if isinstance(h, dict)]
+            return
+        prefix = f"_read_client_status_{self.team}_"
+        if key.startswith(prefix):
+            try:
+                self.statuses[int(key[len(prefix):])] = int(value or 0)
+            except (TypeError, ValueError):
+                pass
+
+    def open_hints(self) -> list[tuple[str, str, str]]:
+        """Hints for items I still need: (item, finder name, location), not yet found."""
+        out = []
+        for h in self.hints:
+            if h.get("found") or h.get("status") == HINT_STATUS_FOUND or h.get("receiving_player") != self.my_slot:
+                continue
+            finder = self.player(h.get("finding_player"))
+            me = self.me
+            item = self.datapackage.item_name(me.game if me else "", int(h.get("item", 0)))
+            location = self.datapackage.location_name(finder.game if finder else "", int(h.get("location", 0)))
+            out.append((item, finder.name if finder else "?", location))
+        return out
+
+    def goal_done(self, slot: int) -> bool:
+        return self.statuses.get(slot, 0) >= STATUS_GOAL
 
     @property
     def me(self) -> Player | None:
@@ -106,6 +170,11 @@ class Session:
         if ptype in SIMPLE_KINDS:
             if packet.get("team", self.team) != self.team:
                 return None
+            if ptype == "Goal" and packet.get("slot") is not None:
+                self.statuses[packet["slot"]] = STATUS_GOAL
+            if (ptype == "Chat" and packet.get("slot") == self.my_slot
+                    and str(packet.get("message", "")).startswith("!admin")):
+                return None  # our own admin commands (sending traps): not chat worth showing
             return Event(kind=SIMPLE_KINDS[ptype], sender=self.player(packet.get("slot")),
                          message=packet.get("message"), text=text, raw_type=ptype)
 

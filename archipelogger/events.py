@@ -67,6 +67,8 @@ class Event:
     # packet types we do not model.
     text: str = ""
     raw_type: str | None = None
+    # Set on a trap a Twitch viewer sent with Channel Points: the viewer's display name.
+    redeemed_by: str | None = None
     timestamp: datetime = field(default_factory=datetime.now)
 
     @property

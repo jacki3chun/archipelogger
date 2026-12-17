@@ -25,6 +25,47 @@ class ConsoleConfig:
     filters: Filters
 
 
+# Chat commands viewers can use, with a short description for the window and docs.
+COMMANDS = {
+    "checks": "How many of your locations are checked",
+    "hints": "Your open hints: items you need and where they are",
+    "goal": "Who has reached their goal",
+    "players": "Players in the room and their games",
+}
+TRAP_TITLE = "Send an Archipelago trap"
+
+
+@dataclass(frozen=True)
+class CommandSetting:
+    enabled: bool = True
+    mods_only: bool = False
+    cooldown: int = 30  # seconds between two answers to this command
+
+
+@dataclass(frozen=True)
+class CommandsConfig:
+    enabled: bool = False
+    user_cooldown: int = 15  # seconds before the same viewer gets another answer
+    commands: dict[str, CommandSetting] | None = None
+
+    def setting(self, name: str) -> CommandSetting:
+        return (self.commands or {}).get(name, CommandSetting())
+
+
+@dataclass(frozen=True)
+class TrapsConfig:
+    enabled: bool = False
+    title: str = TRAP_TITLE
+    cost: int = 500
+    cooldown: int = 60  # seconds between two redemptions, enforced by Twitch; 0 = none
+    players: tuple[str, ...] = ()  # slot names that agreed to get traps
+    items: dict[str, tuple[str, ...]] | None = None  # game -> trap item names; missing = automatic
+    admin_password_file: Path = Path(".archipelago-admin")
+
+    def allows_player(self, name: str) -> bool:
+        return name.casefold() in {p.casefold() for p in self.players}
+
+
 @dataclass(frozen=True)
 class TwitchConfig:
     enabled: bool
@@ -36,6 +77,13 @@ class TwitchConfig:
     max_messages_per_batch: int
     token_file: Path
     filters: Filters
+    commands: CommandsConfig = CommandsConfig()
+    traps: TrapsConfig = TrapsConfig()
+
+    @property
+    def bot_enabled(self) -> bool:
+        """Whether archipelogger reads the channel's chat or Channel Points."""
+        return self.commands.enabled or self.traps.enabled
 
 
 @dataclass(frozen=True)
@@ -96,6 +144,10 @@ def parse_config(data: dict[str, Any], base_dir: Path) -> Config:
     twitch_enabled = _bool(twitch, "enabled", False, "sinks.twitch")
     client_id = _str(twitch, "client_id", "sinks.twitch")
     channel = normalize_channel(_str(twitch, "channel", "sinks.twitch"))
+    commands = parse_commands(_table(twitch, "commands", "sinks.twitch.commands"))
+    traps = parse_traps(_table(twitch, "traps", "sinks.twitch.traps"), base_dir)
+    if (commands.enabled or traps.enabled) and not (client_id and channel):
+        raise ConfigError("[sinks.twitch] client_id and channel are needed for chat commands and traps")
     if twitch_enabled and not client_id:
         raise ConfigError("[sinks.twitch] client_id is required to post to Twitch: register an app "
                           "at dev.twitch.tv/console (client type Public) and paste its Client ID")
@@ -137,6 +189,8 @@ def parse_config(data: dict[str, Any], base_dir: Path) -> Config:
             max_messages_per_batch=max_batch,
             token_file=token_file if token_file.is_absolute() else base_dir / token_file,
             filters=twitch_filters,
+            commands=commands,
+            traps=traps,
         ),
         overlay=OverlayConfig(
             enabled=_bool(overlay, "enabled", False, "sinks.overlay"),
@@ -147,6 +201,50 @@ def parse_config(data: dict[str, Any], base_dir: Path) -> Config:
         cache_dir=cache_dir if cache_dir.is_absolute() else base_dir / cache_dir,
         raw_packet_log=(base_dir / raw_log) if raw_log else None,
     )
+
+
+def _int(data: dict[str, Any], key: str, default: int, low: int, high: int, where: str) -> int:
+    value = data.get(key, default)
+    if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+        raise ConfigError(f"[{where}] {key} must be a whole number from {low} to {high}")
+    return value
+
+
+def parse_commands(data: dict[str, Any]) -> CommandsConfig:
+    where = "sinks.twitch.commands"
+    settings = {}
+    for name in COMMANDS:
+        c = _table(data, name, f"{where}.{name}")
+        settings[name] = CommandSetting(
+            enabled=_bool(c, "enabled", True, f"{where}.{name}"),
+            mods_only=_bool(c, "mods_only", False, f"{where}.{name}"),
+            cooldown=_int(c, "cooldown", 30, 0, 3600, f"{where}.{name}"))
+    return CommandsConfig(enabled=_bool(data, "enabled", False, where),
+                          user_cooldown=_int(data, "user_cooldown", 15, 0, 3600, where),
+                          commands=settings)
+
+
+def parse_traps(data: dict[str, Any], base_dir: Path) -> TrapsConfig:
+    where = "sinks.twitch.traps"
+    title = _str(data, "title", where) or TRAP_TITLE
+    if len(title) > 45:
+        raise ConfigError(f"[{where}] title can be at most 45 characters (a Twitch limit)")
+    players = data.get("players", [])
+    if not isinstance(players, list) or not all(isinstance(p, str) for p in players):
+        raise ConfigError(f"[{where}] players must be a list of slot names")
+    items_table = _table(data, "items", f"{where}.items")
+    items: dict[str, tuple[str, ...]] = {}
+    for game, names in items_table.items():
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise ConfigError(f'[{where}.items] "{game}" must be a list of item names')
+        items[game] = tuple(n.strip() for n in names if n.strip())
+    pw_file = Path(_str(data, "admin_password_file", where) or ".archipelago-admin")
+    return TrapsConfig(
+        enabled=_bool(data, "enabled", False, where), title=title,
+        cost=_int(data, "cost", 500, 1, 1_000_000_000, where),
+        cooldown=_int(data, "cooldown", 60, 0, 604800, where),
+        players=tuple(p.strip() for p in players if p.strip()), items=items,
+        admin_password_file=pw_file if pw_file.is_absolute() else base_dir / pw_file)
 
 
 def read_toml(path: Path) -> dict[str, Any]:

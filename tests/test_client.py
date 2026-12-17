@@ -75,7 +75,7 @@ def test_connects_resolves_and_caches(tmp_path):
 
     server, events = asyncio.run(scenario())
     assert events[0].item == "Hookshot" and events[0].sender.name == "Alice"
-    cmds = [p["cmd"] for p in server.received]
+    cmds = [p["cmd"] for p in server.received if p["cmd"] not in ("Get", "SetNotify")]
     # Names were downloaded once, then served from the cache on reconnect.
     assert cmds == ["GetDataPackage", "Connect", "Connect"]
     connect = server.received[1]

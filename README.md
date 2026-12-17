@@ -6,7 +6,7 @@ your game client, so it needs no game, tracker or log files.
 
 Outputs:
 - **Window and console**: done
-- **Twitch chat**: done
+- **Twitch chat**: done, with `!commands` and Channel Points traps
 - **OBS overlay**: done
 
 ## Windows app
@@ -89,6 +89,49 @@ anything there. No message can start with `/` or `.`, so none can act as a chat 
 The sign-in is saved in `.twitch-token.json` next to `config.toml`. It is a password-like
 secret: it is ignored by git; don't share it. It renews itself, but Twitch ends it after
 30 days without use, so sign in again then.
+
+## Chat commands
+
+On the **Commands** tab, tick **Answer !commands in Twitch chat** and connect. Viewers can ask:
+
+| Command | Answer |
+|---|---|
+| `!checks` | `Robin (Zelda): 142/380 locations checked (37%)` |
+| `!hints` | Your open hints: items you still need, and where they are |
+| `!goal` | Who has reached their goal, and who is still playing |
+| `!players` | The room's players and their games |
+
+Each command can be turned off or limited to mods, and has a cooldown; each viewer also
+gets at most one answer every 15 seconds (mods and the streamer skip the cooldowns).
+Answers are replies from the signed-in account, built only from the room's data: a
+viewer's text is never repeated. Sign-ins from before this version need to sign in again
+once, to give archipelogger permission to read chat.
+
+## Channel Points traps
+
+Viewers spend Channel Points to send a trap into a player's game. On the **Traps** tab:
+
+1. Tick **Let viewers send traps with Channel Points**. This needs a Twitch Affiliate or
+   Partner channel, signed in on the Twitch tab as the channel owner.
+2. Enter the Archipelago server's **admin password** (its `server_password`). Traps are
+   sent with the server's `/send` admin command, so they only work on a server you host
+   (rooms on archipelago.gg have no admin password). The password is saved in its own
+   file, `.archipelago-admin`, not in `config.toml`.
+3. Mark who can get traps (you are added when you turn traps on; ask others first), and
+   connect. **Send a test trap** checks the admin password works, without Channel Points
+   (it doesn't need Twitch set up).
+
+archipelogger creates the reward ("Send an Archipelago trap", with the cost and cooldown you
+set), pauses it while not connected to Archipelago, hides it from viewers when you turn
+traps off (it comes back when you turn them on and connect), and refunds the points
+whenever a trap can't be sent. The viewer types a player's name when redeeming, or `random`. The trap is
+picked at random from that game's items with "Trap" in their name, or from the items you
+choose with **Choose trap items…** (games without any can't get traps). The overlay and
+Twitch chat show `💥 viewer sent Ice Trap to Robin with Channel Points`.
+
+Good to know: everyone in the room sees each `/send` command in Archipelago chat; the
+server allows one admin at a time, so archipelogger logs in again if someone else does;
+and if archipelogger is closed abruptly, waiting redemptions are refunded at the next start.
 
 ## OBS overlay
 
