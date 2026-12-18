@@ -64,3 +64,47 @@ def test_untyped_message_falls_back_to_text(session):
     event = session.parse_print_json({"cmd": "PrintJSON", "data": [{"text": "Now that you are connected..."}]})
     assert event.kind == EventKind.OTHER
     assert format_event(event) == "Now that you are connected..."
+
+
+def _notice(kind: str, slot: int) -> dict:
+    return {"cmd": "PrintJSON", "type": kind, "team": 0, "slot": slot,
+            "data": [{"text": f"slot {slot} did a {kind}"}]}
+
+
+def test_release_shows_only_the_notice(session):
+    # Before Alice releases, her finds are shown as usual.
+    assert session.parse_print_json(item_send(finder=2, receiver=1, item=100, location=600)) is not None
+    release = session.parse_print_json(_notice("Release", 2))
+    assert format_event(release) == "Alice released their remaining items"
+    # The server then sends one ItemSend per released item: all hidden.
+    assert session.parse_print_json(item_send(finder=2, receiver=1, item=101, location=600)) is None
+    assert session.parse_print_json(item_send(finder=2, receiver=2, item=201, location=600)) is None
+    # Other players' finds still show.
+    assert session.parse_print_json(item_send(finder=3, receiver=2, item=200, location=501)) is not None
+
+
+def test_collect_shows_only_the_notice(session):
+    assert session.parse_print_json(_notice("Collect", 2)).kind == EventKind.COLLECT
+    # Every item for the collecting player is part of the collect, own world included.
+    assert session.parse_print_json(item_send(finder=1, receiver=2, item=200, location=500)) is None
+    assert session.parse_print_json(item_send(finder=2, receiver=2, item=201, location=600)) is None
+    # Her finds for other players still show.
+    assert session.parse_print_json(item_send(finder=2, receiver=1, item=100, location=600)) is not None
+
+
+def test_release_hiding_ignores_other_teams_and_resets_on_connect(session):
+    other_team = _notice("Release", 2) | {"team": 1}
+    assert session.parse_print_json(other_team) is None
+    assert session.parse_print_json(item_send(finder=2, receiver=1, item=100, location=600)) is not None
+
+    session.parse_print_json(_notice("Release", 2))
+    from .conftest import CONNECTED
+    session.load_connected(CONNECTED)  # a new connection, maybe to a new room
+    assert session.parse_print_json(item_send(finder=2, receiver=1, item=100, location=600)) is not None
+
+
+def test_admin_send_still_shows_after_release(session):
+    session.parse_print_json(_notice("Release", 1))
+    cheat = item_send(finder=0, receiver=1, item=102, location=-1)
+    cheat.update(type="ItemCheat", team=0)
+    assert session.parse_print_json(cheat) is not None

@@ -13,7 +13,7 @@ import aiohttp
 
 from ..config import TwitchConfig
 from ..events import Event, EventKind
-from ..formatter import emoji_for, format_event
+from ..formatter import emoji_for, format_event, primary_category
 from ..parser import Session
 from .auth import AUTH_BASE, TokenStore, TwitchAuth, TwitchAuthError
 
@@ -108,6 +108,30 @@ def build_messages(lines: list[str], max_messages: int, max_len: int = MAX_MESSA
             suffix = f"{SEPARATOR}(+{left} more)"
         messages[-1] = last + suffix
     return messages
+
+
+def chat_group(event: Event) -> str:
+    """Which message an event goes in: items by category, hints together, the rest together."""
+    if event.kind == EventKind.ITEM:
+        return primary_category(event)
+    return "hint" if event.kind == EventKind.HINT else "event"
+
+
+def build_grouped_messages(groups: list[list[str]], max_messages: int) -> list[str]:
+    """Pack each group into its own messages, so a burst reads one category at a time.
+
+    Every group gets at least one message (ending in "(+N more)" if it has to); any
+    messages left in the budget go to the groups that need them, first group first.
+    """
+    groups = [g for g in groups if any(line.strip() for line in g)]
+    need = [len(build_messages(g, max_messages=len(g))) for g in groups]
+    spare = max(0, max_messages - len(groups))
+    out: list[str] = []
+    for lines, n in zip(groups, need):
+        extra = min(n - 1, spare)
+        spare -= extra
+        out += build_messages(lines, max_messages=1 + extra)
+    return out
 
 
 def _truncate(text: str, max_len: int) -> str:
@@ -252,7 +276,7 @@ class TwitchChatSink:
         self.auth = auth or TwitchAuth(TokenStore(config.token_file), config.client_id)
         self.chat = TwitchChatClient(config, self.auth, api_base)
         self.limiter = limiter or RateLimiter(moderator=True)
-        self.queue: asyncio.Queue[str] = asyncio.Queue()
+        self.queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue()  # (group, line)
         self._problem: str | None = None
 
     def handle(self, event: Event, session: Session) -> None:
@@ -263,16 +287,20 @@ class TwitchChatSink:
         text = format_event(event)
         if self.config.emoji:
             text = f"{emoji_for(event)} {text}"
-        self.queue.put_nowait(text)
+        self.queue.put_nowait((chat_group(event), text))
 
     async def run(self) -> None:
         async with aiohttp.ClientSession() as http:
             while True:
-                lines = [await self.queue.get()]
+                entries = [await self.queue.get()]
                 await asyncio.sleep(self.config.batch_seconds)
                 while not self.queue.empty():
-                    lines.append(self.queue.get_nowait())
-                for message in build_messages(lines, self.config.max_messages_per_batch):
+                    entries.append(self.queue.get_nowait())
+                groups: dict[str, list[str]] = {}  # in order of first appearance
+                for group, line in entries:
+                    groups.setdefault(group, []).append(line)
+                for message in build_grouped_messages(list(groups.values()),
+                                                      self.config.max_messages_per_batch):
                     await self.limiter.acquire()
                     await self._send(http, message)
 

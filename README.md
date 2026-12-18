@@ -75,8 +75,9 @@ it with a message saying which.
 From a terminal instead: set `[sinks.twitch]` in `config.toml`, then
 `python -m archipelogger --twitch-login` and `python -m archipelogger --twitch-test`.
 
-Bursts are grouped into one message (`⭐ Alice sent Hookshot to Robin (Lost Woods) | …`), and
-a release that sends hundreds of items becomes a few messages ending in `(+N more)`.
+Bursts are grouped, one message per kind: progression items in one
+(`⭐ Alice sent Hookshot to Robin (Lost Woods) | ⭐ …`), filler in another, likewise traps, hints
+and so on. A release or collect posts just one line, not every item it sends.
 Chat can have its own filters (for example only progression items and goals), set on the
 Twitch tab or under `[sinks.twitch.filters]`.
 

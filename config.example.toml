@@ -73,7 +73,8 @@ channel = ""
 relay_chat = false
 emoji = true            # start messages with an emoji per event type
 batch_seconds = 2       # wait this long to group bursts into one message
-max_messages_per_batch = 3   # a bigger burst (like a release) ends with "(+N more)"
+max_messages_per_batch = 3   # each kind (progression, filler, traps...) still gets its own message;
+                             # a bigger burst ends with "(+N more)"
 # token_file = ".twitch-token.json"
 
 # Optional: what to post, on top of [filters]. For example, only the big moments:

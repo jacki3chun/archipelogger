@@ -13,7 +13,7 @@ from archipelogger.rules import ConfigError, Filters
 from archipelogger.twitch.auth import (Token, TokenStore, TwitchAuth, TwitchAuthError, finish_device_flow,
                                        start_device_flow)
 from archipelogger.twitch.chat import (ChannelNotAllowed, RateLimiter, TwitchChatClient, TwitchChatSink,
-                                       build_messages, neutralize)
+                                       build_grouped_messages, build_messages, neutralize)
 
 from .conftest import item_send
 
@@ -253,14 +253,14 @@ def test_sink_filters_groups_and_posts(tmp_path, session):
             sink.handle(session.parse_print_json(packet), session)
         for _ in range(100):
             await asyncio.sleep(0.02)
-            if fake.sent:
+            if len(fake.sent) >= 2:
                 break
         task.cancel()
         return fake
 
     fake = run_with_fake(scenario)
     assert [m["message"] for m in fake.sent] == [
-        "⭐ Alice sent Hookshot to Robin (Brinstar Pillar) | 💥 Robin sent Morph Ball to Alice (Lost Woods)"]
+        "⭐ Alice sent Hookshot to Robin (Brinstar Pillar)", "💥 Robin sent Morph Ball to Alice (Lost Woods)"]
 
 
 def test_sink_reports_missing_sign_in_once(tmp_path, session, caplog):
@@ -290,6 +290,21 @@ def test_build_messages_summarizes_overflow():
     assert all(len(m) <= 500 for m in messages)
     shown = sum(m.count("item ") for m in messages)
     assert messages[-1].endswith(f"(+{300 - shown} more)")
+
+
+def test_grouped_messages_one_per_category():
+    groups = [["⭐ a", "⭐ b"], ["📦 c"], ["💥 d", "💥 e"]]
+    assert build_grouped_messages(groups, max_messages=3) == ["⭐ a | ⭐ b", "📦 c", "💥 d | 💥 e"]
+    # More categories than the budget: each still gets its own message.
+    assert len(build_grouped_messages(groups + [["💡 f"]], max_messages=3)) == 4
+    assert build_grouped_messages([[], ["x"]], max_messages=3) == ["x"]
+
+
+def test_grouped_messages_share_the_spare_budget():
+    big = [f"item {i:03d} " + "x" * 90 for i in range(30)]   # needs 7 messages alone
+    messages = build_grouped_messages([big, ["📦 small"]], max_messages=4)
+    assert len(messages) == 4 and messages[-1] == "📦 small"
+    assert messages[2].endswith("more)")
 
 
 def test_build_messages_truncates_a_huge_line():

@@ -1,3 +1,3 @@
 """Relay Archipelago multiworld events to the console, Twitch chat and an OBS overlay."""
 
-__version__ = "0.4.0rc2"
+__version__ = "0.4.0rc3"

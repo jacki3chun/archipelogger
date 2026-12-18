@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0rc3
+
+- A release or collect shows one line ("X released their remaining items") instead of
+  one line per item, which could be hundreds in chat, the overlay and the feed.
+- Twitch chat posts each kind of event in its own message when several arrive together:
+  progression items in one, useful in another, filler, traps, hints and other events each in
+  their own, in the order they first came up.
+
 ## 0.4.0rc2
 
 - Corrected the admin password help (Traps tab, README): rooms on archipelago.gg can have

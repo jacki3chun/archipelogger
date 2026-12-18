@@ -36,6 +36,10 @@ class Session:
         self.missing: set[int] = set()
         self.hints: list[dict[str, Any]] = []
         self.statuses: dict[int, int] = {}
+        # Players who released or collected. The server follows each Release or Collect
+        # notice with one ItemSend per item, hundreds for a big world: we show only the notice.
+        self.released: set[int] = set()
+        self.collected: set[int] = set()
 
     def load_connected(self, packet: dict[str, Any]) -> None:
         self.my_slot = packet["slot"]
@@ -44,6 +48,7 @@ class Session:
         self.checked = set(packet.get("checked_locations") or [])
         self.missing = set(packet.get("missing_locations") or [])
         self.hints, self.statuses = [], {}
+        self.released, self.collected = set(), set()
         self.groups = {int(s) for s, info in slot_info.items() if int(info.get("type", 1)) & 2}
         self.players = {}
         for p in packet.get("players", []):
@@ -142,6 +147,16 @@ class Session:
 
     # -- packet -> event ----------------------------------------------------------
 
+    def _bulk(self, finder: int | None, receiver: int | None) -> bool:
+        """Whether an ItemSend is part of a release or collect we already announced.
+
+        A release checks every location left in the player's world and a collect every
+        location holding the player's items (their own world's included), so once either
+        happened no ordinary check can produce such an item again: hiding them for the
+        rest of the session is safe.
+        """
+        return finder in self.released or receiver in self.collected
+
     def parse_print_json(self, packet: dict[str, Any]) -> Event | None:
         ptype = packet.get("type")
         text = self.render_parts(packet.get("data", []))
@@ -150,6 +165,8 @@ class Session:
             if ptype in ("ItemCheat", "Hint") and packet.get("team", self.team) != self.team:
                 return None
             net_item = packet.get("item") or {}
+            if ptype == "ItemSend" and self._bulk(net_item.get("player"), packet.get("receiving")):
+                return None
             sender = self.player(net_item.get("player"))
             receiver = self.player(packet.get("receiving"))
             item = self.datapackage.item_name(receiver.game if receiver else "", net_item.get("item", 0))
@@ -170,8 +187,13 @@ class Session:
         if ptype in SIMPLE_KINDS:
             if packet.get("team", self.team) != self.team:
                 return None
-            if ptype == "Goal" and packet.get("slot") is not None:
-                self.statuses[packet["slot"]] = STATUS_GOAL
+            slot = packet.get("slot")
+            if ptype == "Goal" and slot is not None:
+                self.statuses[slot] = STATUS_GOAL
+            if ptype == "Release" and slot is not None:
+                self.released.add(slot)
+            if ptype == "Collect" and slot is not None:
+                self.collected.add(slot)
             if (ptype == "Chat" and packet.get("slot") == self.my_slot
                     and str(packet.get("message", "")).startswith("!admin")):
                 return None  # our own admin commands (sending traps): not chat worth showing
