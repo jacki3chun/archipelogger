@@ -13,7 +13,8 @@ from tkinter import ttk
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
-from ..overlay.server import DEFAULT_PORT, OverlayServer, event_payload, overlay_allows, sample_event_payload
+from ..overlay.server import (DEFAULT_PORT, OverlayServer, event_payload, overlay_allows, sample_event_payload,
+                              write_standalone_page)
 from ..rules import Filters
 from .output_filters import OutputFilters
 
@@ -30,8 +31,9 @@ SIDES = [("Left", "left"), ("Right", "right")]
 ORDERS = [("At the bottom", "bottom"), ("At the top", "top")]
 DEFAULT_STYLE = {"max": 6, "fade": 15, "align": "left", "newest": "bottom", "scale": 1.0, "theme": "dark"}
 OBS_HELP = ("In OBS: Sources → + → Browser. Paste the address, and set Width 600 and Height 800 "
-            "(or what fits your layout). Changing the look here changes the address: paste the new "
-            "one into OBS.")
+            "(or what fits your layout). OBS and archipelogger can be opened in any order. Changing "
+            "the look or port here changes the address: paste the new one into OBS.")
+PAGE_NAME = "overlay.html"
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,8 @@ class OverlayTab:
         self.filters: Filters | None = None
         self._running = False
         self._restart_job: str | None = None
+        self.page = app.config_path.with_name(PAGE_NAME)
+        self._page_ok = self._write_page()
         self._build()
         self.filters = self.output.current_filters()
         self._update_url()
@@ -167,11 +171,27 @@ class OverlayTab:
 
     # -- address ----------------------------------------------------------------------------
 
+    def _write_page(self) -> bool:
+        try:
+            write_standalone_page(self.page)
+            return True
+        except OSError as exc:
+            log.warning("Could not save the overlay page to %s (%s). Open archipelogger before OBS.",
+                        self.page, exc)
+            return False
+
     def url(self, demo: bool = False) -> str:
+        """The saved page for OBS, so it loads even before archipelogger is open.
+
+        The preview uses the web server's copy: Windows drops a file address's options when
+        opening it in a browser. So does OBS if the page could not be saved.
+        """
         style = self.odata["style"]
         query = {k: _fmt(style[k]) for k in ("max", "fade", "align", "newest", "scale", "theme")}
         if demo:
             query["demo"] = "1"
+        elif self._page_ok:
+            return f"{self.page.as_uri()}?{urlencode({'port': self.odata['port'], **query})}"
         return f"http://localhost:{self.odata['port']}/?{urlencode(query)}"
 
     def _update_url(self) -> None:

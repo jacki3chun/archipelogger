@@ -5,6 +5,7 @@ __pycache__/
 
 # Local settings (may contain room passwords and, later, Twitch tokens)
 config.toml
+/overlay.html
 .cache/
 raw-packets.jsonl
 

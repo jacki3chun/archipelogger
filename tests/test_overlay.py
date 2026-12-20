@@ -7,7 +7,8 @@ import aiohttp
 import pytest
 
 from archipelogger.config import parse_config
-from archipelogger.overlay.server import OverlayServer, OverlaySink, event_payload, overlay_allows
+from archipelogger.overlay.server import (OverlayServer, OverlaySink, event_payload, overlay_allows,
+                                          write_standalone_page)
 from archipelogger.rules import ConfigError, Filters
 
 from .conftest import item_send
@@ -49,6 +50,17 @@ def test_serves_the_page_and_pushes_events(session):
             await server.stop()
 
     asyncio.run(scenario())
+
+
+def test_standalone_page_needs_no_other_files(tmp_path):
+    path = tmp_path / "new folder" / "overlay.html"
+    write_standalone_page(path)
+    page = path.read_text(encoding="utf-8")
+    assert 'id="feed"' in page and "new WebSocket" in page and ".card" in page
+    assert "src=" not in page and "href=" not in page
+    path.write_text("from an older version", encoding="utf-8")
+    write_standalone_page(path)
+    assert path.read_text(encoding="utf-8") == page
 
 
 def test_listens_on_this_computer_only():

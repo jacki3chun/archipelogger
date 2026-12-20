@@ -148,7 +148,14 @@ def test_overlay_tab_address_and_server(app, tmp_path, session):
     import aiohttp
 
     tab = app.overlay_tab
-    assert tab.url() == ("http://localhost:8765/?max=6&fade=15&align=left&newest=bottom&scale=1&theme=dark")
+    look = "max=6&fade=15&align=left&newest=bottom&scale=1&theme=dark"
+    # OBS gets a saved page, which loads even while archipelogger is closed.
+    page = tmp_path / "overlay.html"
+    assert page.is_file() and tab.url() == f"{page.as_uri()}?port=8765&{look}"
+    assert tab.url(demo=True) == f"http://localhost:8765/?{look}&demo=1"
+    tab._page_ok = False  # could not be saved: fall back to the web address
+    assert tab.url() == f"http://localhost:8765/?{look}"
+    tab._page_ok = True
     tab.side_var.set("Right")
     tab.theme_var.set("Text only")
     tab.max_var.set("4")
@@ -159,6 +166,7 @@ def test_overlay_tab_address_and_server(app, tmp_path, session):
     tab.enabled_var.set(True)
     tab._on_enabled()
     assert _pump(app, lambda: tab._running), tab.status_var.get()
+    assert f"port={port}&" in tab.url_var.get()
 
     # An event that passes the filters reaches the overlay page.
     event = session.parse_print_json(item_send(2, 1, 100, 600, flags=1))

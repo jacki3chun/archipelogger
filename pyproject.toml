@@ -1,6 +1,6 @@
 [project]
 name = "archipelogger"
-version = "0.4.0rc3"
+version = "0.4.0rc4"
 description = "Relay Archipelago multiworld events to the console, Twitch chat and an OBS overlay."
 requires-python = ">=3.11"
 dependencies = ["aiohttp>=3.9"]

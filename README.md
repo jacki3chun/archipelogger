@@ -145,7 +145,8 @@ and if archipelogger is closed abruptly, waiting redemptions are refunded at the
 
 In the window's **Overlay** tab, tick **Show events in an OBS overlay** and press **Copy**.
 In OBS add a **Browser** source, paste the address, and set the size (600 x 800 is a good
-start). Events appear as cards that fade out; cards that involve you get an outline.
+start). OBS and archipelogger can be opened in any order: the address is a page saved next to
+your settings (`overlay.html`), which waits for archipelogger. Events appear as cards that fade out; cards that involve you get an outline.
 
 The Overlay tab sets the look (cards on screen, fade time, side, newest at top or bottom,
 size, and dark, light or text-only style); the options are part of the address, so paste

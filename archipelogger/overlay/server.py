@@ -12,6 +12,7 @@ import logging
 import time
 import weakref
 from collections import deque
+from pathlib import Path
 from typing import Any
 
 from aiohttp import WSMsgType, web
@@ -52,6 +53,31 @@ def event_payload(event: Event, me_slot: int | None) -> dict[str, Any]:
         "me": me_slot is not None and any(p.slot == me_slot for p in event.players),
         "time": int(event.timestamp.timestamp() * 1000),
     }
+
+
+def standalone_page() -> str:
+    """The overlay as one HTML file, with its style and script inside."""
+    def read(name: str) -> str:
+        return resource_path(f"overlay/static/{name}").read_text(encoding="utf-8")
+
+    page = read("index.html")
+    for tag, inlined in (
+        ('<link rel="stylesheet" href="overlay.css">', f"<style>\n{read('overlay.css')}</style>"),
+        ('<script src="overlay.js"></script>', f"<script>\n{read('overlay.js')}</script>"),
+    ):
+        if tag not in page:
+            raise ValueError(f"index.html has no {tag}")
+        page = page.replace(tag, inlined)
+    return page
+
+
+def write_standalone_page(path: Path) -> None:
+    """Save the page for OBS, which can then load it before archipelogger is running."""
+    page = standalone_page()
+    if path.is_file() and path.read_text(encoding="utf-8", errors="replace") == page:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(page, encoding="utf-8")
 
 
 def overlay_allows(event: Event, filters: Filters, relay_chat: bool, me: Any) -> bool:

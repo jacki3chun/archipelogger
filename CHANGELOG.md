@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0rc4
+
+- The overlay works when OBS is opened before archipelogger. Copy the new address from the
+  Overlay tab into the OBS Browser source once; the old address still needs archipelogger
+  to be running first.
+
 ## 0.4.0rc3
 
 - A release or collect shows one line ("X released their remaining items") instead of

@@ -9,6 +9,7 @@
 //   theme   dark | light | clear (default dark; clear = text with a shadow, no card)
 //   demo=1  show sample events, to position the source without a game running
 //   debug=1 show the connection status on the page
+//   port    where archipelogger listens, when this page is opened as a file (default 8765)
 //
 // Every name comes from players, so it is only ever inserted as text (never as HTML).
 "use strict";
@@ -123,9 +124,13 @@
     status.textContent = text || "";
   }
 
+  // Opened as a file (what OBS uses), the page loads even while archipelogger is closed,
+  // and keeps trying until it is there.
+  const host = location.protocol === "file:"
+    ? "127.0.0.1:" + Math.round(num("port", 8765, 1024, 65535)) : location.host;
   let delay = 1000;
   function connect() {
-    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+    const ws = new WebSocket("ws://" + host + "/ws");
     ws.onopen = () => { delay = 1000; setStatus(""); };
     ws.onmessage = (msg) => {
       let data;
@@ -144,7 +149,7 @@
     ws.onclose = () => {
       setStatus("Archipelogger: reconnecting…");
       setTimeout(connect, delay);
-      delay = Math.min(delay * 2, 10000);
+      delay = Math.min(delay * 2, 3000);
     };
   }
 
